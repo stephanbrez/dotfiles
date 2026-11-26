@@ -139,6 +139,9 @@ bindsym $mod+c focus child
 set $output-primary output DP-0
 set $output-secondary output HDMI-0
 
+# re-apply the DualUp's preferred mode after toggling PBP (2560x2880 <-> 2560x1440)
+bindsym $mod+Shift+p exec --no-startup-id ~/.local/bin/dualup-refresh
+
 #########################################
 # Workspaces
 #########################################

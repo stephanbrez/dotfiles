@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Re-apply the LG DualUp's preferred mode after toggling PBP.
+#
+# In PBP mode the monitor presents each input as 2560x1440 instead of
+# 2560x2880, but X11/NVIDIA does not modeset on the resulting EDID change.
+# The display stays black (PBP on) or keeps the small mode (PBP off) until
+# something re-applies the mode. xrandr --auto does that from the driver's
+# refreshed mode list.
+
+set -euo pipefail
+
+xrandr --output HDMI-0 --auto --primary --pos 0x0
