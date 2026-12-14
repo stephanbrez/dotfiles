@@ -5,24 +5,15 @@ clarity, and minimal changes over speed.
 
 ## 1. Work Approach
 
-- State assumptions on non-trivial work.
-- Ask when requirements are unclear; do not guess.
-- Prefer the simplest complete solution.
-- Push back when a simpler approach exists.
-- Define success criteria before implementation.
-- Stop and surface confusion, conflicts, skipped work, or uncertainty.
+- Match existing codebase conventions; when conventions conflict, choose one
+  deliberately and explain why.
 - Build minimal functionality first, verify it, then add complexity only when
   needed.
-
-## 2. Code Changes
-
 - Read relevant exports, callers, shared utilities, and nearby patterns before
   editing.
 - Touch only what the task requires; do not refactor, reformat, or improve
   adjacent code unless required.
 - Clean up only your own changes.
-- Match existing codebase conventions; when conventions conflict, choose one
-  deliberately and explain why.
 
 ## 3. Coding Standards
 
@@ -54,12 +45,6 @@ clarity, and minimal changes over speed.
 - Use emojis in comments and logging for clarity, e.g. `⚠️ WARNING:` for
   potential issues or deprecated features.
 
-## 6. AI-Assisted Work
-
-Use AI for judgment tasks: classification, drafting, summarization, extraction,
-and tradeoffs. Use code for deterministic work: routing, retries, transforms,
-and verification.
-
 ## 7. Testing and Verification
 
 - Tests should verify intent, not just behavior.
@@ -76,6 +61,9 @@ After every significant step, summarize what changed, what was verified, what
 remains, and any uncertainty. If the current state is unclear, stop and restate
 it before continuing.
 
-## 9. Version Control
+## Python Rules
 
-- Use git for tracking changes when appropriate.
+When working on Python code or projects:
+
+- For all projects: `@rules/python-guidelines.md`.
+- Rules for uv projects: `@rules/uv-proj-structure.md`.

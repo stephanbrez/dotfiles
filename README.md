@@ -567,7 +567,7 @@ layers can respond to it. `.zprofile` is reached through `~/.zshenv`, which sets
 │   ├── 00-base.zsh           # zinit, history, completions, fzf,
 │   │                         # starship, zoxide, uv, thefuck
 │   ├── 10-linux.zsh          # fastfetch on login
-│   ├── 10-macos.zsh          # (placeholder)
+│   ├── 10-macos.zsh          # fastfetch on login
 │   ├── 20-dev-server.zsh     # micromamba + pixi
 │   ├── 20-laptop.zsh         # (placeholder)
 │   └── 20-workstation.zsh    # (placeholder)
