@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# claude-or — run Claude Code against OpenRouter (non-Anthropic models).
+#
+# Routes through the local headroom proxy (127.0.0.1:8787) when it is up —
+# same trick as omp's models.yml `openrouter` provider (x-headroom-base-url
+# override), so you keep headroom's compression — and falls back to
+# OpenRouter's Anthropic-compatible endpoint directly otherwise.
+#
+# Usage:
+#   claude-or [claude args...]
+#   CLAUDE_OR_MODEL=moonshotai/kimi-k2 claude-or
+#
+# Env:
+#   OPENROUTER_API_KEY   OpenRouter key; falls back to omp's stored credential
+#                        (~/.local/share/omp/agent.db).
+#   CLAUDE_OR_MODEL      main model (default: z-ai/glm-5.3:high)
+#   CLAUDE_OR_SMALL_MODEL  subagent/background model (default: $CLAUDE_OR_MODEL)
+set -euo pipefail
+
+MODEL="${CLAUDE_OR_MODEL:-z-ai/glm-5.3:high}"
+SMALL_MODEL="${CLAUDE_OR_SMALL_MODEL:-$MODEL}"
+
+# Strip Claude Code bracket suffixes like "[1m]" (1M-context marker — Anthropic
+# model syntax only; OpenRouter rejects the whole string if it's passed through).
+MODEL="${MODEL%%\[*}"
+SMALL_MODEL="${SMALL_MODEL%%\[*}"
+
+if [[ -z "${OPENROUTER_API_KEY:-}" ]]; then
+  OPENROUTER_API_KEY="$(sqlite3 "$HOME/.local/share/omp/agent.db" \
+    "SELECT json_extract(data,'\$.key') FROM auth_credentials WHERE provider='openrouter';")"
+fi
+if [[ -z "$OPENROUTER_API_KEY" ]]; then
+  echo "claude-or: no OpenRouter key (set OPENROUTER_API_KEY or run omp auth)" >&2
+  exit 1
+fi
+
+export ANTHROPIC_API_KEY=""
+export ANTHROPIC_AUTH_TOKEN="$OPENROUTER_API_KEY"
+
+# All model roles -> OpenRouter model string (Claude Code would otherwise
+# send claude-* ids, which OpenRouter can't serve for non-Anthropic models).
+export ANTHROPIC_DEFAULT_MODEL="$MODEL"
+export ANTHROPIC_DEFAULT_FABLE_MODEL="$MODEL"
+export ANTHROPIC_DEFAULT_OPUS_MODEL="$MODEL"
+export ANTHROPIC_DEFAULT_SONNET_MODEL="$MODEL"
+export ANTHROPIC_DEFAULT_HAIKU_MODEL="$SMALL_MODEL"
+export CLAUDE_CODE_SUBAGENT_MODEL="$SMALL_MODEL"
+export CLAUDE_CODE_BG_CLASSIFIER_MODEL="$SMALL_MODEL"
+
+if nc -z 127.0.0.1 8787 2>/dev/null; then
+  export ANTHROPIC_BASE_URL="http://127.0.0.1:8787"
+  export ANTHROPIC_CUSTOM_HEADERS="x-headroom-base-url: https://openrouter.ai/api"
+else
+  export ANTHROPIC_BASE_URL="https://openrouter.ai/api"
+  unset ANTHROPIC_CUSTOM_HEADERS
+fi
+
+exec claude "$@"

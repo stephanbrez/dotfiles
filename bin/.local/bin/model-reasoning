@@ -1,0 +1,155 @@
+#!/usr/bin/env bash
+# model-reasoning — query a model's supported reasoning levels.
+#
+# Usage: model-reasoning (--openrouter|-o) (--zen|-z) <model-id> [model-id ...]
+#   -o, --openrouter   query OpenRouter (model ids are vendor slugs, e.g. openai/gpt-5.5)
+#   -z, --zen          query OpenCode Zen (model ids are bare slugs, e.g. claude-opus-5)
+#
+#   At least one provider flag is required; there is no default. Pass both to
+#   query both providers for each model-id. A model-id may be a full slug or
+#   an unambiguous substring; matching is per-provider.
+#
+# Sources:
+#   OpenRouter: https://openrouter.ai/api/v1/models          (public, no key)
+#   Zen:        https://opencode.ai/zen/v1/models           (public, no key)
+#               joined with https://models.dev/api.json      (the model
+#               metadata OpenCode itself uses)
+set -euo pipefail
+
+OPENROUTER=0
+ZEN=0
+while :; do
+	case "${1:-}" in
+	-o|--openrouter) OPENROUTER=1; shift ;;
+	-z|--zen) ZEN=1; shift ;;
+	-oz|-zo) OPENROUTER=1; ZEN=1; shift ;;
+	*) break ;;
+	esac
+done
+
+usage() {
+	echo "Usage: ${0##*/} (--openrouter|-o) (--zen|-z) <model-id> [model-id ...]" >&2
+}
+
+if [ $# -eq 0 ]; then
+	usage
+	exit 1
+fi
+if [ $((OPENROUTER + ZEN)) -eq 0 ]; then
+	usage
+	echo "error: no provider selected — pass --openrouter (-o) and/or --zen (-z)" >&2
+	exit 1
+fi
+
+# Match ids: exact match wins, else case-insensitive substring.
+# stdin: json array of ids; $1: query. stdout: matching ids (one per line).
+match_ids() {
+	jq -r --arg q "$1" '
+		if any(.[]; . == $q) then
+			.[] | select(. == $q)
+		else
+			.[] | select(ascii_downcase | contains($q | ascii_downcase))
+		end'
+}
+
+OR_JSON=""
+ZEN_LIVE=""
+ZEN_META=""
+cleanup() {
+	[ -n "$ZEN_LIVE" ] && rm -f "$ZEN_LIVE" "$ZEN_META" || true
+}
+trap cleanup EXIT
+
+if [ "$ZEN" -eq 1 ]; then
+	ZEN_LIVE=$(mktemp)
+	ZEN_META=$(mktemp)
+	curl -fsS https://opencode.ai/zen/v1/models | jq '[.data[].id]' >"$ZEN_LIVE"
+	curl -fsS https://models.dev/api.json | jq '.opencode.models' >"$ZEN_META"
+fi
+if [ "$OPENROUTER" -eq 1 ]; then
+	OR_JSON=$(curl -fsS https://openrouter.ai/api/v1/models)
+fi
+
+# Resolve one query against OpenRouter. stdout: result block; stderr: match
+# errors; exit 1 when no unique match.
+or_resolve() {
+	local ids count id
+	ids=$(jq '[.data[].id]' <<<"$OR_JSON" | match_ids "$1")
+	count=$(grep -c . <<<"$ids" || true)
+	if [ "$count" -eq 0 ]; then
+		echo "openrouter: $1: no matching model found" >&2
+		return 1
+	fi
+	if [ "$count" -gt 1 ]; then
+		echo "openrouter: $1: ambiguous, matches:" >&2
+		sed 's/^/  /' <<<"$ids" >&2
+		return 1
+	fi
+	id=$ids
+	jq -r --arg id "$id" '.data[] | select(.id == $id)
+		| "provider: openrouter",
+		  "model: \(.id)",
+		  "reasoning params: \(.supported_parameters | map(select(. == "reasoning" or . == "reasoning_effort" or . == "include_reasoning")) | if length > 0 then join(", ") else "none" end)",
+		  "reasoning mandatory: \(.reasoning.mandatory // false)",
+		  (if (.reasoning.default_enabled // null) != null then "reasoning default enabled: \(.reasoning.default_enabled)" else empty end),
+		  (if (.reasoning.supported_efforts // null) != null then
+			"effort levels: \(.reasoning.supported_efforts | join(", "))"
+			+ (if .reasoning.default_effort then "  (default: \(.reasoning.default_effort))" else "" end)
+		  elif .reasoning.mandatory then "effort levels: n/a (always on)"
+		  else "effort levels: none (binary on/off only)"
+		  end)' <<<"$OR_JSON"
+}
+
+# Resolve one query against OpenCode Zen. Same contract as or_resolve.
+zen_resolve() {
+	local ids count id
+	ids=$(match_ids "$1" <"$ZEN_LIVE")
+	count=$(grep -c . <<<"$ids" || true)
+	if [ "$count" -eq 0 ]; then
+		echo "zen: $1: no matching model found" >&2
+		return 1
+	fi
+	if [ "$count" -gt 1 ]; then
+		echo "zen: $1: ambiguous, matches:" >&2
+		sed 's/^/  /' <<<"$ids" >&2
+		return 1
+	fi
+	id=$ids
+	jq -rn --arg id "$id" --argjson meta "$(cat "$ZEN_META")" '
+		$meta[$id] as $m
+		| "provider: opencode-zen",
+		  "model: \($id)",
+		  (if $m then "name: \($m.name)" else "model metadata: unavailable (not in models.dev)" end),
+		  (if $m then
+			(if $m.reasoning then "reasoning: yes" else "reasoning: no" end),
+			(if $m.reasoning then
+				(($m.reasoning_options // []) as $opts
+				| ($opts | map(select(.type == "effort"))) as $eff
+				| ($opts | map(select(.type == "budget_tokens"))) as $bt
+				| (if ($eff | length) > 0 then
+					"effort levels: \($eff[0].values | join(", "))"
+				  elif ($opts | map(select(.type == "toggle")) | length) > 0 then
+					"effort levels: none (toggle on/off only)"
+				  elif ($opts | length) == 0 then
+					"effort levels: none (on/off only)"
+				  else
+					"effort levels: none (budget only)"
+				  end),
+				  (if ($bt | length) > 0 then
+					"budget_tokens: \([if ($bt[0] | has("min")) then "min \($bt[0].min)" else empty end,
+					  if ($bt[0] | has("max")) then "max \($bt[0].max)" else empty end] | join(" "))"
+				  else empty end))
+			  else empty end)
+		  else empty end)'
+}
+
+for QUERY in "$@"; do
+	if [ "$OPENROUTER" -eq 1 ]; then
+		OUT=$(or_resolve "$QUERY" || true)
+		if [ -n "$OUT" ]; then printf '%s\n\n' "$OUT"; fi
+	fi
+	if [ "$ZEN" -eq 1 ]; then
+		OUT=$(zen_resolve "$QUERY" || true)
+		if [ -n "$OUT" ]; then printf '%s\n\n' "$OUT"; fi
+	fi
+done
