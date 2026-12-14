@@ -53,6 +53,10 @@ source_profile_config() {
       [[ -r "$dir/20-workstation${suffix}.zsh" ]] && source "$dir/20-workstation${suffix}.zsh" \
         || echo "⚠️  loader.zsh: skipping 20-workstation${suffix}.zsh (not found in $dir)" >&2
       ;;
+    urun)
+      [[ -r "$dir/20-urun${suffix}.zsh" ]] && source "$dir/20-urun${suffix}.zsh" \
+        || echo "⚠️  loader.zsh: skipping 20-urun${suffix}.zsh (not found in $dir)" >&2
+      ;;
     default)
       # No profile-specific config for default - this is expected
       ;;

@@ -191,7 +191,7 @@ _fzf_compgen_dir() {
 
 
 # ======== opencode ======== #
-export PATH="$HOME/.opencode/bin:$PATH"
+# bin dir handled by zprofile.d/00-base-env.zsh PATH builder (~/.local/bin)
 
 # ======== starship ======== #
 # eval "$(starship init zsh)"

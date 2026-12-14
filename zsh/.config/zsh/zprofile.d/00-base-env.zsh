@@ -38,6 +38,16 @@ export XDG_CACHE_HOME="$HOME/.cache"
 # source private environment variables (if file exists)
 [[ -f "$ZDOTDIR/.zsh-secrets" ]] && source "$ZDOTDIR/.zsh-secrets"
 
+# ======== Homebrew (macOS only) ======== #
+# PATH contribution must land BEFORE the PATH builder below (PATHS section):
+# brew shellenv prepends /opt/homebrew/bin, and the builder then puts
+# $HOME/bin and $HOME/.local/bin in front of it. Apple Silicon only
+# (/opt/homebrew). Moved here from 10-macos-env.zsh, which sourced after
+# this file and clobbered the builder's ordering.
+if [[ "$(uname -s)" == Darwin && -x /opt/homebrew/bin/brew ]]; then
+  eval "$(/opt/homebrew/bin/brew shellenv)"
+fi
+
 ###########################
 #        DEFAULTS         #
 ###########################
