@@ -9,6 +9,12 @@
 
 backgroundBorderWidth=1
 
+# PLUGIN_DIR is defined in sketchybarrc but not in the plugin environment
+# (sketchybar passes only CONFIG_DIR to scripts), and this file is re-sourced
+# by plugins/aerospace_refresh.sh. Fall back to the conventional location so
+# the item script paths are never set from an empty variable.
+PLUGIN_DIR="${PLUGIN_DIR:-$CONFIG_DIR/plugins}"
+
 # Aerospace reports each workspace's home monitor via the AppKit NSScreen id,
 # which lines up 1:1 with sketchybar's `display` number (both follow the
 # NSScreen ordering). Reading it directly means the bar follows monitors as
@@ -47,21 +53,30 @@ aerospace list-workspaces --all \
 	elif [ "$sid" = "8" ]; then
 		icon=""
 	elif [ "$sid" = "9" ]; then
-		icon="💬"
+		icon=""
 	else
 		icon=""
 		iconColor="$ICON_COLOR"
 		backgroundBorderWidth=0
 	fi
 
-	sketchybar --add item space."$sid" left \
-		--subscribe space."$sid" display_change system_woke mouse.entered mouse.exited aerospace_workspace_change front_app_switched \
-		--set space."$sid" \
+	# Create + subscribe only when the item is missing, so this script is
+	# safe to re-run (subscriptions persist for an item's lifetime). The
+	# --set below always runs to refresh the display mapping. This makes
+	# the bar self-heal if it was (re)loaded while aerospace was degraded
+	# (e.g. its daemon still starting after a macOS update), which
+	# otherwise leaves workspace items permanently missing.
+	if ! sketchybar --query space."$sid" >/dev/null 2>&1; then
+		sketchybar --add item space."$sid" left \
+			--subscribe space."$sid" display_change system_woke mouse.entered mouse.exited aerospace_workspace_change front_app_switched
+	fi
+
+	sketchybar --set space."$sid" \
 		display="$monitor" \
 		update_freq=5 \
 		padding_left=2 \
 		padding_right=2 \
-		icon="$icon" \
+		icon="$sid $icon" \
 		icon.padding_left=6 \
 		icon.padding_right=6 \
 		icon.color="$iconColor" \
@@ -77,9 +92,17 @@ aerospace list-workspaces --all \
 		script="$PLUGIN_DIR/aerospace.sh $sid"
 	done
 
-# Add a hidden item that listens for workspace changes and refreshes all spaces
-sketchybar --add item aerospace_refresh left \
-	--set aerospace_refresh \
-	drawing=off \
-	script="$PLUGIN_DIR/aerospace_refresh.sh" \
-	--subscribe aerospace_refresh aerospace_workspace_change
+# Enforce numeric display order: sketchybar places items in creation order,
+# and the order aerospace reports drifts as workspaces appear, so re-pin the
+# left-side sequence on every refresh (items already exist by this point).
+sketchybar --reorder $(aerospace list-workspaces --all | sort -n | sed 's/^/space./')
+
+# Add a hidden item that listens for workspace changes and wake events, and
+# refreshes all spaces (re-creating any that went missing)
+if ! sketchybar --query aerospace_refresh >/dev/null 2>&1; then
+	sketchybar --add item aerospace_refresh left \
+		--set aerospace_refresh \
+		drawing=off \
+		script="$PLUGIN_DIR/aerospace_refresh.sh" \
+		--subscribe aerospace_refresh aerospace_workspace_change system_woke
+fi
