@@ -12,13 +12,6 @@ targets:
         - claude-only/*
     agents:
       path: ~/.local/share/claude-code/agents
-  opencode:
-    skills:
-      path: ~/.config/opencode/skills
-      target_naming: standard
-    agents:
-      path: ~/.config/opencode/agents
-      target_naming: standard
   universal:
     skills:
       path: ~/.agents/skills
