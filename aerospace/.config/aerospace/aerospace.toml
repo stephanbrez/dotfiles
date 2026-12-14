@@ -1,3 +1,5 @@
+config-version = 2
+
 # You can use it to add commands that run after login to macOS user session.
 # 'start-at-login' needs to be 'true' for 'after-login-command' to work
 # Available commands: https://nikitabobko.github.io/AeroSpace/commands
@@ -192,15 +194,15 @@ alt-shift-c = 'reload-config'
 
 # ===== Monitors =====
 [workspace-to-monitor-force-assignment]
-1 = 'CB272U'   # You can specify multiple patterns.
-2 = 'LG SDQHD' # You can specify multiple patterns.
-3 = 'LG SDQHD' # You can specify multiple patterns.
+1 = 'CB272U'
+2 = 'CB272U'
+3 = 'LG SDQHD'
 4 = 'LG SDQHD' # Non-main monitor in case when there are only two monitors
 5 = 'LG SDQHD' # Case insensitive regex substring
 6 = 'LG SDQHD' # Case insensitive regex substring
-7 = 'built-in' # Monitor sequence number from left to right. 1-based indexing
-8 = 'built-in' # Main monitor
-9 = 'built-in' # Monitor sequence number from left to right. 1-based indexing
+7 = 'CB272U'
+8 = 'CB272U'   # Main monitor
+9 = 'CB272U'
 # 9 = '^built-in display$' # Case insensitive regex match 
 10 = 'CB272U'
 # A = 'PA247CV'
@@ -262,10 +264,20 @@ run = 'move-node-to-workspace 3'
 if.app-id = 'md.obsidian'
 run = 'move-node-to-workspace 4'
 
+# ===== AI =====
 [[on-window-detected]]
 if.app-id = 'com.blackmagic-design.DaVinciResolve'
 run = ['move-node-to-workspace 5']
 
+[[on-window-detected]]
+if.app-id = 'com.openai.codex'
+run = ['move-node-to-workspace 5']
+
+[[on-window-detected]]
+if.app-id = 'com.anthropic.claudefordesktop'
+run = ['move-node-to-workspace 5']
+
+# ===== Dev =====
 [[on-window-detected]]
 if.app-name-regex-substring = 'Cursor'
 # if.app-id = 'com.todesktop.230313mzl4w4u92'
@@ -276,21 +288,32 @@ if.app-id = 'dev.zed.Zed'
 run = 'move-node-to-workspace 6'
 
 [[on-window-detected]]
-if.app-id = 'com.apple.iCal'
-run = ['move-node-to-workspace 7']
+if.app-id = 'com.stablyai.orca'
+run = 'move-node-to-workspace 6'
 
 [[on-window-detected]]
-if.app-id = 'com.apple.mail'
-run = ['move-node-to-workspace 7']
+if.app-id = 'com.emdash.stable'
+run = 'move-node-to-workspace 6'
+
+# ===== Work Planning =====
+# [[on-window-detected]]
+# if.app-name = '^Notion Calendar'
+# run = ['move-node-to-workspace 7']
+
 
 [[on-window-detected]]
 if.app-id = 'com.apple.finder'
 run = ['layout floating', 'move-node-to-workspace 8']
 
+# ===== Comms =====
+[[on-window-detected]]
+if.app-id = 'com.apple.mail'
+run = ['move-node-to-workspace 9']
+
 [[on-window-detected]]
 if.app-id = 'com.tinyspeck.slackmacgap'
 run = 'move-node-to-workspace 9'
 
-[[on-window-detected]]
-if.app-id = 'com.apple.Music'
-run = 'move-node-to-workspace 10'
+# [[on-window-detected]]
+# if.app-id = 'com.1password.1password'
+# run = 'move-node-to-workspace 10'
