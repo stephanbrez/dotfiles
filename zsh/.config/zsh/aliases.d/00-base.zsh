@@ -369,6 +369,11 @@ alias hrco="export HEADROOM_ROLLOUT_CHANNEL=beta HEADROOM_OUTPUT_SHAPER=1; headr
 alias hrc="export HEADROOM_ROLLOUT_CHANNEL=beta HEADROOM_OUTPUT_SHAPER=1; headroom wrap opencode"   # Activate headroom with output reduction for opencode
 alias hrd="headroom dashboard"                                                                      # Display headroom dashboard
 alias hrp="headroom perf"                                                                           # Print headroom performance report
+alias hrstart="nohup ~/.local/bin/start-headroom > ~/.headroom-proxy.log 2>&1 &"                    # Start headroom proxy for lan access
+alias hrl="tail -f ~/.headroom-proxy.log"                                                           # Display logs
+alias hrs="curl -s http://127.0.0.1:8787/health"                                                    # Display health
+hrstop() { kill $(lsof -tiTCP:8787 -sTCP:LISTEN) }                                                  # Stop headroom proxy
+hrr() { hrstop; sleep 1; hrstart }                                                                  # Restart proxy
 
 # --- Jupyter ---
 alias jn="jupyter notebook"
