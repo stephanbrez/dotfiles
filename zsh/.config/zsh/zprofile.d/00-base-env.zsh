@@ -90,6 +90,7 @@ export JUPYTER_CONFIG_DIR="$XDG_CONFIG_HOME/jupyter"
 export CLAUDE_CONFIG_DIR="$XDG_DATA_HOME/claude-code"
 export CODEX_HOME="$XDG_DATA_HOME/codex"
 export PI_CONFIG_DIR=".config/omp"              # OMP uses a path relative to $HOME. need to run `omp config init-xdg` first
+export HEADROOM_ALLOWED_BASE_URLS="192.168.20.10,opencode.ai,openrouter.ai"  # headroom SSRF guard: every host omp puts in x-headroom-base-url; allowlist mode is allow-only, so a proxy started by `headroom wrap *` needs the full list
 export CONDA_ROOT="/opt/conda/"
 export CONDA_EXE="$CONDA_ROOT/bin/conda"
 export MAMBA_EXE="$CONDA_ROOT/bin/mamba"
