@@ -256,6 +256,10 @@ def cmd_owner(args):
 
 
 def cmd_project(args):
+    # Running from inside GO (or deeper) still targets the owner dir.
+    go = next((p for p in (args.path, *args.path.parents) if p.name == "GO"), None)
+    if go:
+        args.path = go.parent
     base = args.path / "GO" / project_dir(args.project, slug(args.sub) if args.sub else None, args.date)
     rc = create([base, *expand(TREES[args.media]["project"], base)])
     if rc == 0:
