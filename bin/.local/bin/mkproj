@@ -1,0 +1,352 @@
+#!/usr/bin/env python3
+"""Create owner, project, and deliverable directory trees.
+
+Concepts:
+- owner   = a client (or any owner entity); general, project-independent material.
+- project = a major engagement for an owner; lives under the owner's GO/.
+- deliverable = a unit of work that produces an output; working files only.
+
+Numbering (see 00-README in every owner/project tree):
+- Tens digit = hierarchy level: 0x owner, 1x-2x project, 3x-7x deliverable.
+- A child's number extends its parent's: 41 is a child of 40; 13-01 is a child of 13;
+  01-03-Logos is a child of 01-ASSETS (GFX flattened at owner level).
+- No number repeats within a tree.
+- Morgue is always the last number of its band; 90/99 sit outside it on purpose.
+- GO/STOP are process state, unnumbered.
+"""
+
+import argparse
+import datetime
+import re
+import sys
+from pathlib import Path
+
+README = """\
+Numbering:
+- Tens digit = hierarchy level: 0x owner, 1x-2x project, 3x-7x deliverable.
+- A child's number extends its parent's: 41 is a child of 40; 13-01 is a child of 13;
+  01-03-Logos is a child of 01-ASSETS (GFX flattened at owner level).
+- No number repeats within a tree.
+- Morgue is always the last number of its band; 90/99 sit outside it on purpose
+  (cold storage, far from everything).
+- GO/STOP are process state, unnumbered: GO holds active projects, STOP parked
+  or finished ones.
+
+Concepts:
+- ASSETS and working files are inputs.
+- ASSETS come flat in the generic template; create subfolders as needed.
+  The media template presets Video/Audio/GFX/DATA.
+- Renders land in 40-OUTPUTS for review; the chosen final is copied flat into
+  the owner's 04-DELIVERED/<PROJECT-CODE>/.
+- No spaces in folder names; dash after numbers.
+
+Files in this tree (usage rules live inside each file):
+- 00-INDEX   router: one line per child + status; not listed here = morgue.
+- STATE      project only: current truth, edited in place, no history.
+- DECISIONS  project only: append-only why-log, newest first.
+- 00-BRIEF   deliverable only: what/for-whom/done-when, five lines.
+- Index entries for new projects/deliverables are appended automatically
+  to the 00-INDEX one level up.
+
+Create or extend trees with mkproj (new-owner / new-project /
+new-deliverable); it writes these files and enforces the numbering.
+"""
+
+# TREES[media][kind]: media=False is the generic template, media=True the
+# media-production one. Structure (top-level numbers) is identical where the
+# concept matches; only leaf names differ.
+TREES = {
+    False: {
+        "owner": {
+            "01-ASSETS": {},
+            "02-DOCS": {},
+            "03-MORGUE": {},
+            "04-DELIVERED": {},
+            "GO": {},
+            "STOP": {},
+        },
+        "project": {
+            "10-ASSETS": {},
+            "20-DOCS": {},
+            "90-MORGUE": {},
+        },
+        "deliverable": {"30-WORK": {}, "40-OUTPUTS": {}, "70-DOCS": {}, "99-MORGUE": {}},
+    },
+    True: {
+        "owner": {
+            "01-ASSETS": {
+                "01-01-Video": {},
+                "01-02-Audio": {},
+                "01-03-Logos": {},
+                "01-04-Images": {},
+                "01-05-Fonts": {},
+                "01-06-DATA": {},
+            },
+            "02-DOCS": {},
+            "03-MORGUE": {},
+            "04-DELIVERED": {},
+            "GO": {},
+            "STOP": {},
+        },
+        "project": {
+            "10-ASSETS": {
+                "11-Video": {},
+                "12-Audio": {},
+                "13-GFX": {
+                    "13-01-Logos": {},
+                    "13-02-Images": {},
+                    "13-03-Fonts": {},
+                    "13-04-Design-Systems": {},
+                },
+                "14-DATA": {},
+            },
+            "20-DOCS": {},
+            "90-MORGUE": {},
+        },
+        "deliverable": {
+            "30-Projects": {"31-Video": {}, "32-Audio": {}, "33-GFX": {}, "34-DATA": {}},
+            "40-OUTPUTS": {"41-Video": {}, "42-Audio": {}, "43-GFX": {}},
+            "50-Source": {
+                "51-ProxyMedia": {},
+                "52-Footage": {},
+                "53-Dia": {},
+                "54-Music": {},
+                "55-SFX": {},
+                "56-GFX": {},
+            },
+            "70-Docs": {},
+            "99-Morgue": {},
+        },
+    },
+}
+
+INDEX_TMPL = """\
+# INDEX — {name}
+
+Router for this tree. One line per child: `NAME — status — one phrase`.
+Rule: anything not listed here is morgue material — list it or bury it.
+
+How to use: read this before listing directories; open only what the task
+needs. Keep it current — a stale entry is worse than none.
+
+"""
+
+STATE_TMPL = """\
+---
+status: active
+phase:
+updated:
+---
+
+# STATE — {code}
+
+Current truth, edited in place; history belongs in DECISIONS.md.
+Update the frontmatter and the lists below at the end of each working
+session, so the next session (human or agent) starts from here.
+
+## Next
+-
+
+## Blocked
+-
+"""
+
+DECISIONS_TMPL = """\
+# DECISIONS — {code}
+
+Append-only why-log, newest first:
+`YYYY-MM-DD — decision — why — what was rejected`.
+Never edit old entries; supersede them with a new one.
+
+- (none yet)
+"""
+
+BRIEF_TMPL = """\
+# BRIEF — {name}
+
+Five lines, no more. Enough to work this deliverable without project context.
+
+What:
+For whom:
+Done when:
+Output: review in 40-OUTPUTS; final copied flat to the owner's 04-DELIVERED/
+"""
+
+ROOT_INDEX_TMPL = """\
+# INDEX — owners
+
+One line per owner tree: `NAME — status phrase`.
+Directories not listed here are not owner trees; open only what the task needs.
+Keep current — a stale entry is worse than none.
+
+- {name} — owner
+"""
+
+CODE_RE = re.compile(r"[A-Z0-9]{3,6}")
+DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def expand(tree, parent):
+    for name, children in tree.items():
+        path = parent / name
+        yield path
+        yield from expand(children, path)
+
+
+def slug(value):
+    return re.sub(r"[\s/\\]+", "-", value.strip()).strip("-")
+
+
+def add_index_line(index, line):
+    """Append an index entry, seeding a router header if the index is missing."""
+    if not index.exists():
+        index.write_text(INDEX_TMPL.format(name=index.parent.name))
+    with index.open("a") as f:
+        f.write(line + "\n")
+
+
+def create(paths):
+    if paths[0].exists():
+        print(f"error: already exists: {paths[0]}", file=sys.stderr)
+        return 1
+    for p in paths:
+        p.mkdir(parents=True)
+        print(p)
+    return 0
+
+
+def project_dir(code, sub, date):
+    return "_".join(p for p in (code, sub, date) if p)
+
+
+def resolve_project():
+    """Climb from cwd to the nearest GO ancestor.
+
+    Returns (go_dir, show_dir_name, code); show dir is e.g. STAR,
+    STAR_Big-Show or STAR_Big-Show_2026-12-18; code is its leading token.
+    """
+    cwd = Path.cwd()
+    for parent in (cwd, *cwd.parents):
+        if parent.name != "GO":
+            continue
+        rest = cwd.relative_to(parent)
+        if not rest.parts:
+            break
+        show = rest.parts[0]
+        code = show.split("_", 1)[0]
+        if CODE_RE.fullmatch(code):
+            return parent, show, code
+        break
+    return None
+
+
+def cmd_owner(args):
+    base = args.path / slug(args.name)
+    rc = create([base, *expand(TREES[args.media]["owner"], base)])
+    if rc == 0:
+        (base / "00-README").write_text(README)
+        (base / "00-INDEX").write_text(INDEX_TMPL.format(name=slug(args.name)))
+        index = args.path / "00-INDEX"
+        if index.exists():
+            with index.open("a") as f:
+                f.write(f"- {slug(args.name)} — owner\n")
+        else:
+            index.write_text(ROOT_INDEX_TMPL.format(name=slug(args.name)))
+    return rc
+
+
+def cmd_project(args):
+    base = args.path / "GO" / project_dir(args.project, slug(args.sub) if args.sub else None, args.date)
+    rc = create([base, *expand(TREES[args.media]["project"], base)])
+    if rc == 0:
+        (base / "00-README").write_text(README)
+        (base / "00-INDEX").write_text(INDEX_TMPL.format(name=args.project))
+        (base / "STATE").write_text(STATE_TMPL.format(code=args.project))
+        (base / "DECISIONS").write_text(DECISIONS_TMPL.format(code=args.project))
+        add_index_line(args.path / "00-INDEX", f"- GO/{base.name} — project")
+    return rc
+
+
+def find_project(go, code):
+    """Project dir under go whose leading token is code; (None, error) if missing or ambiguous."""
+    if not go.is_dir():
+        return None, f"error: no GO directory at {go}"
+    matches = [p.name for p in go.iterdir()
+               if p.is_dir() and p.name.split("_", 1)[0] == code]
+    if not matches:
+        return None, f"error: no project '{code}' under {go}"
+    if len(matches) > 1:
+        return None, f"error: ambiguous project '{code}': {', '.join(sorted(matches))}"
+    return matches[0], None
+
+
+def cmd_deliverable(args):
+    if args.project:
+        show, err = find_project(args.path / "GO", args.project)
+        if err:
+            print(err, file=sys.stderr)
+            return 2
+        go, code = args.path / "GO", args.project
+    else:
+        found = resolve_project()
+        if not found:
+            print("error: not inside a project; pass --project or run inside GO/<CODE>/...", file=sys.stderr)
+            return 2
+        go, show, code = found
+    base = go / show / f"{code}-{slug(args.name)}_{args.date}"
+    rc = create([base, *expand(TREES[args.media]["deliverable"], base)])
+    if rc == 0:
+        (base / "00-BRIEF").write_text(BRIEF_TMPL.format(name=slug(args.name)))
+        add_index_line(go / show / "00-INDEX", f"- {base.name} — deliverable")
+    return rc
+
+
+def code_arg(value):
+    if not CODE_RE.fullmatch(value):
+        raise argparse.ArgumentTypeError("project code must be 3-6 alphanumeric chars, ALL CAPS")
+    return value
+
+
+def date_arg(value):
+    if not DATE_RE.fullmatch(value):
+        raise argparse.ArgumentTypeError("date must be YYYY-MM-DD")
+    try:
+        datetime.date.fromisoformat(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a real date: {value}")
+    return value
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="mkproj", description=__doc__)
+    parser.add_argument("--path", type=Path, default=Path.cwd(),
+                        help="where to create folders (default: current directory)")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("new-owner", help="create an owner tree; run from the workspace root")
+    p.add_argument("name", help='owner name, e.g. "Birch Media"')
+    p.add_argument("--media", action="store_true", help="media-specific folder names (default: generic)")
+    p.set_defaults(func=cmd_owner)
+
+    p = sub.add_parser("new-project", help="create a project tree inside GO; run from the owner dir")
+    p.add_argument("--project", required=True, type=code_arg,
+                   help="project code: 3-6 alphanumeric chars, ALL CAPS")
+    p.add_argument("--sub", help="sub-project name")
+    p.add_argument("--date", type=date_arg, help="creation date YYYY-MM-DD (optional)")
+    p.add_argument("--media", action="store_true", help="media-specific folder names (default: generic)")
+    p.set_defaults(func=cmd_project)
+
+    p = sub.add_parser("new-deliverable",
+                       help="create a working tree; run from inside the project, or pass --project")
+    p.add_argument("--name", required=True, help="deliverable name")
+    p.add_argument("--date", required=True, type=date_arg, help="date YYYY-MM-DD")
+    p.add_argument("--project", type=code_arg, help="project code; defaults to the one found by climbing to GO")
+    p.add_argument("--media", action="store_true", help="media-specific folder names (default: generic)")
+    p.set_defaults(func=cmd_deliverable)
+
+    args = parser.parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
